@@ -1,0 +1,262 @@
+"""Weight-only quantization of a small LLM: quality, speed, memory and size.
+
+Three subcommands, each writing one JSON file under results/:
+
+  compare      baseline against int8 and int4: perplexity, decode speed, memory, size
+  sensitivity  quantize one group of layers at a time and measure the perplexity change
+  batch        decode speed against batch size, to see where the overhead goes
+
+Every variant starts from a fresh copy of the checkpoint, so nothing leaks from
+one measurement into the next.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import json
+import math
+import os
+import platform
+import statistics
+import subprocess
+import tempfile
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pyarrow.parquet as pq
+import torch
+import torchao
+import transformers
+from huggingface_hub import hf_hub_download
+from torchao.quantization import Int4WeightOnlyConfig, Int8WeightOnlyConfig, quantize_
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+# Both revisions are pinned, so a later upload cannot change the numbers.
+MODEL = "HuggingFaceTB/SmolLM2-360M"
+MODEL_REVISION = "f8027fd0eaeea54caa13c31d31b9fdc459c38b49"
+DATASET = "Salesforce/wikitext"
+DATASET_REVISION = "b08601e04326c79dfdd32d625aee71d232d685c3"
+DATASET_FILE = "wikitext-2-raw-v1/test-00000-of-00001.parquet"
+
+ROOT = Path(__file__).resolve().parent
+RESULTS = ROOT / "results"
+VARIANTS = ["bf16", "int8", "int4"]
+GROUP_SIZE = 32
+CONTEXT = 1024
+
+# The seven linear layers in every decoder block.
+LINEAR_LAYERS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+
+
+LayerFilter = Callable[[torch.nn.Module, str], bool]
+
+
+def config_for(variant: str) -> Any:
+    if variant == "int8":
+        return Int8WeightOnlyConfig()
+    if variant == "int4":
+        # tile_packed_to_4d is the CUDA kernel that ships inside PyTorch itself.
+        return Int4WeightOnlyConfig(group_size=GROUP_SIZE, int4_packing_format="tile_packed_to_4d")
+    raise ValueError(variant)
+
+
+def in_blocks(module: torch.nn.Module, name: str) -> bool:
+    """Linear layers inside the decoder blocks. lm_head is left alone on purpose:
+    it shares its weight with the embedding, so quantizing it stores a second copy."""
+    return isinstance(module, torch.nn.Linear) and ".layers." in f".{name}"
+
+
+def load(variant: str = "bf16", layer_filter: LayerFilter = in_blocks) -> torch.nn.Module:
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL, revision=MODEL_REVISION, dtype=torch.bfloat16
+    )
+    model = model.to("cuda").eval()
+    if variant != "bf16":
+        quantize_(model, config_for(variant), filter_fn=layer_filter)
+    return model
+
+
+def release() -> None:
+    gc.collect()
+    torch.cuda.empty_cache()
+    torch.cuda.reset_peak_memory_stats()
+
+
+def test_tokens() -> torch.Tensor:
+    path = hf_hub_download(DATASET, DATASET_FILE, revision=DATASET_REVISION, repo_type="dataset")
+    text = "".join(pq.read_table(path)["text"].to_pylist())
+    tokenizer = AutoTokenizer.from_pretrained(MODEL, revision=MODEL_REVISION)
+    return tokenizer(text, return_tensors="pt").input_ids[0]
+
+
+@torch.inference_mode()
+def perplexity(model: torch.nn.Module, ids: torch.Tensor, batch: int = 4) -> tuple[float, int]:
+    """Perplexity over non-overlapping windows. Returns (perplexity, tokens scored)."""
+    windows = ids[: len(ids) // CONTEXT * CONTEXT].view(-1, CONTEXT)
+    total, count = 0.0, 0
+    for i in range(0, len(windows), batch):
+        x = windows[i : i + batch].to("cuda")
+        logits = model(x, use_cache=False).logits[:, :-1].float()
+        loss = torch.nn.functional.cross_entropy(
+            logits.reshape(-1, logits.shape[-1]), x[:, 1:].reshape(-1), reduction="sum"
+        )
+        total += loss.item()
+        count += x[:, 1:].numel()
+    return math.exp(total / count), count
+
+
+@torch.inference_mode()
+def decode_once(model: torch.nn.Module, prompt: torch.Tensor, new_tokens: int) -> float:
+    """Greedy decode with a KV cache. Times only the token-by-token part."""
+    out = model(prompt, use_cache=True)
+    past, tok = out.past_key_values, out.logits[:, -1:].argmax(-1)
+    torch.cuda.synchronize()
+    start = time.perf_counter()
+    for _ in range(new_tokens):
+        out = model(tok, past_key_values=past, use_cache=True)
+        past, tok = out.past_key_values, out.logits[:, -1:].argmax(-1)
+    torch.cuda.synchronize()
+    return prompt.shape[0] * new_tokens / (time.perf_counter() - start)
+
+
+def decode_speed(
+    model: torch.nn.Module,
+    ids: torch.Tensor,
+    batch: int = 1,
+    prompt_len: int = 128,
+    new_tokens: int = 128,
+    repeats: int = 7,
+    warmup: int = 2,
+) -> dict[str, Any]:
+    prompt = ids[: batch * prompt_len].view(batch, prompt_len).to("cuda")
+    runs = [decode_once(model, prompt, new_tokens) for _ in range(warmup + repeats)][warmup:]
+    q = statistics.quantiles(runs, n=4)
+    return {
+        "median": statistics.median(runs),
+        "iqr": q[2] - q[0],
+        "runs": runs,
+        "warmup_discarded": warmup,
+        "prompt_tokens": prompt_len,
+        "new_tokens": new_tokens,
+    }
+
+
+def disk_bytes(model: torch.nn.Module) -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "weights.pt")
+        torch.save(model.state_dict(), path)
+        return os.path.getsize(path)
+
+
+def run_text(*command: str) -> str | None:
+    """Output of a command, or None when the tool is missing or refuses."""
+    try:
+        done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return done.stdout.strip()
+
+
+def environment() -> dict[str, Any]:
+    changes = run_text("git", "status", "--porcelain", "--", "quant_study.py")
+    return {
+        "timestamp_utc": datetime.now(UTC).isoformat(timespec="seconds"),
+        "commit": run_text("git", "rev-parse", "HEAD"),
+        "script_modified": None if changes is None else bool(changes),
+        "model": MODEL,
+        "model_revision": MODEL_REVISION,
+        "dataset": f"{DATASET}/{DATASET_FILE}",
+        "dataset_revision": DATASET_REVISION,
+        "context": CONTEXT,
+        "int4_group_size": GROUP_SIZE,
+        "gpu": torch.cuda.get_device_name(0),
+        "driver": run_text("nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"),
+        "torch": torch.__version__,
+        "cuda": torch.version.cuda,
+        "torchao": torchao.__version__,
+        "transformers": transformers.__version__,
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+    }
+
+
+def save(name: str, rows: list[dict[str, Any]]) -> None:
+    RESULTS.mkdir(exist_ok=True)
+    payload = {"environment": environment(), "rows": rows}
+    (RESULTS / f"{name}.json").write_text(json.dumps(payload, indent=2) + "\n")
+
+
+def compare(ids: torch.Tensor) -> None:
+    rows = []
+    for variant in VARIANTS:
+        release()
+        model = load(variant)
+        release()
+        row = {"variant": variant, "weights_bytes": torch.cuda.memory_allocated()}
+        row["decode_tokens_per_s"] = decode_speed(model, ids)
+        row["decode_peak_bytes"] = torch.cuda.max_memory_allocated()
+        row["perplexity"], row["tokens_scored"] = perplexity(model, ids)
+        row["disk_bytes"] = disk_bytes(model)
+        rows.append(row)
+        print(
+            f"{variant:5} ppl {row['perplexity']:.3f}  "
+            f"{row['decode_tokens_per_s']['median']:.1f} tok/s "
+            f"(iqr {row['decode_tokens_per_s']['iqr']:.1f})  "
+            f"weights {row['weights_bytes'] / 1e6:.0f} MB  "
+            f"peak {row['decode_peak_bytes'] / 1e6:.0f} MB  "
+            f"disk {row['disk_bytes'] / 1e6:.0f} MB",
+            flush=True,
+        )
+        del model
+    save("compare", rows)
+
+
+def sensitivity(ids: torch.Tensor) -> None:
+    release()
+    model = load()
+    base, scored = perplexity(model, ids)
+    del model
+    rows = [{"group": "none", "perplexity": base, "tokens_scored": scored}]
+    print(f"baseline   ppl {base:.3f}", flush=True)
+    for group in LINEAR_LAYERS:
+        release()
+        model = load("int4", lambda m, n, g=group: in_blocks(m, n) and n.endswith(g))
+        params = sum(
+            m.in_features * m.out_features
+            for n, m in model.named_modules()
+            if in_blocks(m, n) and n.endswith(group)
+        )
+        ppl, _ = perplexity(model, ids)
+        rows.append({"group": group, "perplexity": ppl, "delta": ppl - base, "parameters": params})
+        print(f"{group:10} ppl {ppl:.3f}  delta {ppl - base:+.3f}  {params / 1e6:.1f}M", flush=True)
+        del model
+    save("sensitivity", rows)
+
+
+def batch(ids: torch.Tensor) -> None:
+    rows = []
+    for variant in VARIANTS:
+        release()
+        model = load(variant)
+        for size in (1, 8, 32):
+            speed = decode_speed(model, ids, batch=size, new_tokens=64, repeats=5)
+            rows.append({"variant": variant, "batch": size, "decode_tokens_per_s": speed})
+            print(f"{variant:5} batch {size:3} {speed['median']:.0f} tok/s", flush=True)
+        del model
+    save("batch", rows)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("command", choices=["compare", "sensitivity", "batch"])
+    args = parser.parse_args()
+    commands = {"compare": compare, "sensitivity": sensitivity, "batch": batch}
+    commands[args.command](test_tokens())
+
+
+if __name__ == "__main__":
+    main()
