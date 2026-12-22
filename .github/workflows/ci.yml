@@ -1,0 +1,27 @@
+name: ci
+
+# The runners have no GPU, so nothing here measures anything. This checks the
+# style and that the README tables match the committed result files.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install ruff
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: python scripts/check_no_dashes.py
+      - run: python scripts/render_tables.py --check
