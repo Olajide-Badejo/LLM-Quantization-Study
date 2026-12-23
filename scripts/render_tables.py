@@ -41,25 +41,32 @@ def compare(rows: list[dict[str, Any]]) -> str:
 
 
 def sensitivity(rows: list[dict[str, Any]]) -> str:
-    groups = sorted(rows[1:], key=lambda row: row["delta"], reverse=True)
-    body = [
+    base, *groups = rows
+    groups.sort(key=lambda row: row["delta"], reverse=True)
+    body = [["none, all bf16", "0", f"{base['perplexity']:.3f}", "", ""]]
+    body += [
         [
             f"`{row['group']}`",
             f"{row['parameters'] / 1e6:.1f}M",
             f"{row['perplexity']:.3f}",
             f"{row['delta']:+.3f}",
+            f"{row['delta'] / row['parameters'] * 1e8:+.3f}",
         ]
         for row in groups
     ]
-    return table(["Only this layer in int4", "Parameters", "Perplexity", "Change"], body)
+    header = ["Only this layer in int4", "Parameters", "Perplexity", "Change", "Per 100M params"]
+    return table(header, body)
 
 
 def batch(rows: list[dict[str, Any]]) -> str:
     sizes = sorted({row["batch"] for row in rows})
-    speeds = {(r["variant"], r["batch"]): r["decode_tokens_per_s"]["median"] for r in rows}
+    speeds = {(r["variant"], r["batch"]): r["decode_tokens_per_s"] for r in rows}
     variants = list(dict.fromkeys(row["variant"] for row in rows))
-    body = [[v, *(f"{speeds[v, size]:.0f}" for size in sizes)] for v in variants]
-    return table(["Decode tok/s", *(f"batch {size}" for size in sizes)], body)
+    body = [
+        [v, *(f"{speeds[v, s]['median']:.0f} ({speeds[v, s]['iqr']:.0f})" for s in sizes)]
+        for v in variants
+    ]
+    return table(["Decode tok/s (IQR)", *(f"batch {size}" for size in sizes)], body)
 
 
 def main() -> int:
