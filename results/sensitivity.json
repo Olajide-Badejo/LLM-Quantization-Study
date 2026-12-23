@@ -1,7 +1,7 @@
 {
   "environment": {
-    "timestamp_utc": "2026-12-23T01:22:41+00:00",
-    "commit": "c11fe30c7ddaacf7ca4a7249b066617eec133faf",
+    "timestamp_utc": "2026-12-23T08:28:32+00:00",
+    "commit": "cb80ee5a3560360ef009ba3cb50fcb0360afaf40",
     "script_modified": false,
     "model": "HuggingFaceTB/SmolLM2-360M",
     "model_revision": "f8027fd0eaeea54caa13c31d31b9fdc459c38b49",
@@ -21,49 +21,49 @@
   "rows": [
     {
       "group": "none",
-      "perplexity": 13.0180863088156,
-      "tokens_scored": 300762
+      "perplexity": 13.016764918977577,
+      "tokens_scored": 301653
     },
     {
       "group": "q_proj",
-      "perplexity": 13.124781397075164,
-      "delta": 0.1066950882595652,
+      "perplexity": 13.123237756756545,
+      "delta": 0.1064728377789681,
       "parameters": 29491200
     },
     {
       "group": "k_proj",
-      "perplexity": 13.071065279523168,
-      "delta": 0.05297897070756896,
+      "perplexity": 13.069687218177812,
+      "delta": 0.052922299200234946,
       "parameters": 9830400
     },
     {
       "group": "v_proj",
-      "perplexity": 13.350036972309343,
-      "delta": 0.33195066349374436,
+      "perplexity": 13.348473103386036,
+      "delta": 0.33170818440845906,
       "parameters": 9830400
     },
     {
       "group": "o_proj",
-      "perplexity": 13.089504647109484,
-      "delta": 0.07141833829388489,
+      "perplexity": 13.088426096811968,
+      "delta": 0.07166117783439141,
       "parameters": 29491200
     },
     {
       "group": "gate_proj",
-      "perplexity": 13.171226464871747,
-      "delta": 0.15314015605614806,
+      "perplexity": 13.170391723007496,
+      "delta": 0.15362680402991913,
       "parameters": 78643200
     },
     {
       "group": "up_proj",
-      "perplexity": 13.282620444007314,
-      "delta": 0.264534135191715,
+      "perplexity": 13.281560217419969,
+      "delta": 0.264795298442392,
       "parameters": 78643200
     },
     {
       "group": "down_proj",
-      "perplexity": 13.815937345438021,
-      "delta": 0.7978510366224221,
+      "perplexity": 13.815242078514665,
+      "delta": 0.7984771595370876,
       "parameters": 78643200
     }
   ]

@@ -1,0 +1,239 @@
+{
+  "environment": {
+    "timestamp_utc": "2026-12-23T08:45:14+00:00",
+    "commit": "6c753b30600b7900be994c0de91076d9b8d01d9b",
+    "script_modified": false,
+    "model": "HuggingFaceTB/SmolLM2-360M",
+    "model_revision": "f8027fd0eaeea54caa13c31d31b9fdc459c38b49",
+    "dataset": "Salesforce/wikitext/wikitext-2-raw-v1/test-00000-of-00001.parquet",
+    "dataset_revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "context": 1024,
+    "int4_group_size": 32,
+    "gpu": "NVIDIA GeForce RTX 5070",
+    "driver": "621.40",
+    "torch": "2.13.0+cu130",
+    "cuda": "13.0",
+    "torchao": "0.18.0",
+    "transformers": "5.16.1",
+    "python": "3.14.4",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43"
+  },
+  "rows": [
+    {
+      "variant": "bf16",
+      "eager": {
+        "median": 54.98759439932758,
+        "iqr": 0.8493597172923586,
+        "runs": [
+          54.474541775673735,
+          54.27483468603301,
+          55.4417952958757,
+          55.12419440332537,
+          55.10281219795924,
+          54.98759439932758,
+          54.24432219761257
+        ],
+        "warmup_discarded": 2,
+        "new_tokens": 128,
+        "first_call_s": 0.6070188219891861,
+        "same_next_token_as_eager": 32,
+        "steps_compared": 32,
+        "steps_that_differ": [],
+        "max_logit_diff_from_eager": 0.0
+      },
+      "compile": {
+        "median": 153.28467999147995,
+        "iqr": 7.564512341986813,
+        "runs": [
+          156.04204558877527,
+          153.28467999147995,
+          145.77266066589004,
+          157.38358408850505,
+          150.62009694650496,
+          149.81907174651823,
+          158.67393553586447
+        ],
+        "warmup_discarded": 2,
+        "new_tokens": 128,
+        "first_call_s": 13.866370080970228,
+        "same_next_token_as_eager": 32,
+        "steps_compared": 32,
+        "steps_that_differ": [],
+        "max_logit_diff_from_eager": 0.4140625
+      },
+      "compile_cuda_graphs": {
+        "median": 358.6665093669963,
+        "iqr": 1.2964564654896549,
+        "runs": [
+          358.6665093669963,
+          359.46232283166876,
+          359.72164882556183,
+          358.89430938921834,
+          356.0019453916398,
+          358.4533792473079,
+          358.1658663661791
+        ],
+        "warmup_discarded": 2,
+        "new_tokens": 128,
+        "first_call_s": 5.3261311299866065,
+        "same_next_token_as_eager": 32,
+        "steps_compared": 32,
+        "steps_that_differ": [],
+        "max_logit_diff_from_eager": 0.4140625
+      }
+    },
+    {
+      "variant": "int8",
+      "eager": {
+        "median": 34.68299321070661,
+        "iqr": 0.2906995923137643,
+        "runs": [
+          34.49722719635568,
+          34.54946112053566,
+          35.12262965176789,
+          34.840160712849425,
+          34.68299321070661,
+          34.64987452614086,
+          34.71146904930759
+        ],
+        "warmup_discarded": 2,
+        "new_tokens": 128,
+        "first_call_s": 0.9283100420143455,
+        "same_next_token_as_eager": 32,
+        "steps_compared": 32,
+        "steps_that_differ": [],
+        "max_logit_diff_from_eager": 0.0
+      },
+      "compile": {
+        "median": 152.72305037029042,
+        "iqr": 9.682111671307325,
+        "runs": [
+          154.25754686797046,
+          159.2815553660184,
+          152.72305037029042,
+          146.49698117656226,
+          151.57565976753588,
+          149.59944369471108,
+          160.44152484095213
+        ],
+        "warmup_discarded": 2,
+        "new_tokens": 128,
+        "first_call_s": 24.224606661940925,
+        "same_next_token_as_eager": 30,
+        "steps_compared": 32,
+        "steps_that_differ": [
+          {
+            "step": 13,
+            "eager_top2_gap": 0.125
+          },
+          {
+            "step": 14,
+            "eager_top2_gap": 0.125
+          }
+        ],
+        "max_logit_diff_from_eager": 0.453125
+      },
+      "compile_cuda_graphs": {
+        "median": 572.6395863594947,
+        "iqr": 21.062210179489966,
+        "runs": [
+          573.0696664377712,
+          552.7834736488411,
+          572.6395863594947,
+          576.7705375317091,
+          557.1841390617012,
+          573.8456838283311,
+          417.4852367394238
+        ],
+        "warmup_discarded": 2,
+        "new_tokens": 128,
+        "first_call_s": 10.643779100035317,
+        "same_next_token_as_eager": 30,
+        "steps_compared": 32,
+        "steps_that_differ": [
+          {
+            "step": 13,
+            "eager_top2_gap": 0.125
+          },
+          {
+            "step": 14,
+            "eager_top2_gap": 0.125
+          }
+        ],
+        "max_logit_diff_from_eager": 0.4375
+      }
+    },
+    {
+      "variant": "int4",
+      "eager": {
+        "median": 34.87799625284129,
+        "iqr": 0.6225858433165996,
+        "runs": [
+          34.94893431173633,
+          34.370218386768926,
+          35.07371877890527,
+          34.677444059661724,
+          34.45113293558867,
+          34.87799625284129,
+          35.19674514360942
+        ],
+        "warmup_discarded": 2,
+        "new_tokens": 128,
+        "first_call_s": 0.9234982070047408,
+        "same_next_token_as_eager": 32,
+        "steps_compared": 32,
+        "steps_that_differ": [],
+        "max_logit_diff_from_eager": 0.0
+      },
+      "compile": {
+        "median": 111.66433879324632,
+        "iqr": 2.269224886513385,
+        "runs": [
+          106.7869640549001,
+          111.66433879324632,
+          111.89393643292381,
+          110.12567199208853,
+          111.85790165202198,
+          113.62647568482654,
+          109.62471154641042
+        ],
+        "warmup_discarded": 2,
+        "new_tokens": 128,
+        "first_call_s": 19.514177353004925,
+        "same_next_token_as_eager": 30,
+        "steps_compared": 32,
+        "steps_that_differ": [
+          {
+            "step": 17,
+            "eager_top2_gap": 0.125
+          },
+          {
+            "step": 20,
+            "eager_top2_gap": 0.0
+          }
+        ],
+        "max_logit_diff_from_eager": 0.3974609375
+      },
+      "compile_cuda_graphs": {
+        "median": 541.6885497786594,
+        "iqr": 5.870478696758823,
+        "runs": [
+          537.6935011425037,
+          543.5639798392625,
+          543.6145868535652,
+          541.6885497786594,
+          543.3623073385567,
+          539.5368722253095,
+          537.4510006050349
+        ],
+        "warmup_discarded": 2,
+        "new_tokens": 128,
+        "first_call_s": 9.004875279031694,
+        "same_next_token_as_eager": 32,
+        "steps_compared": 32,
+        "steps_that_differ": [],
+        "max_logit_diff_from_eager": 0.3974609375
+      }
+    }
+  ]
+}

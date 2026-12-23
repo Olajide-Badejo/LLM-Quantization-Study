@@ -73,28 +73,73 @@ def batch(rows: list[dict[str, Any]]) -> str:
 def profile(rows: list[dict[str, Any]]) -> str:
     body = []
     for row in rows:
-        step = 1e3 / row["decode_tokens_per_s"]["median"]
+        # Each step produces one token per sequence in the batch.
+        step = row["batch"] * 1e3 / row["decode_tokens_per_s"]["median"]
         busy = row["gpu_busy_ms_per_step"]
         body.append(
             [
                 row["variant"],
+                str(row["batch"]),
                 f"{step:.1f} ms",
                 f"{busy:.1f} ms",
                 f"{step - busy:.1f} ms",
                 f"{row['kernels_per_step']:.0f}",
             ]
         )
-    header = ["Weights", "Time per step", "GPU busy", "GPU idle", "Kernels per step"]
+    header = ["Weights", "Batch", "Time per step", "GPU busy", "GPU idle", "Kernels per step"]
     return table(header, body)
 
 
-RENDERERS = {"compare": compare, "batch": batch, "sensitivity": sensitivity, "profile": profile}
+def layers(rows: list[dict[str, Any]]) -> str:
+    costs = {row["variant"]: row for row in rows if "linear_layers" in row}
+    names = list(next(iter(costs.values()))["linear_layers"])
+    body = [
+        [
+            f"`{name}`",
+            *(
+                f"{c['cpu_us_per_call']:.0f} µs ({c['python_calls']})"
+                for c in (row["linear_layers"][name] for row in costs.values())
+            ),
+        ]
+        for name in names
+    ]
+    body.append(
+        [
+            f"all {len(names)} kinds, every block",
+            *(f"{row['linear_cpu_ms_per_step']:.1f} ms" for row in costs.values()),
+        ]
+    )
+    return table(["CPU time per call (Python calls)", *costs], body)
+
+
+def compiled(rows: list[dict[str, Any]]) -> str:
+    setups = {
+        "eager": "Eager",
+        "compile": "torch.compile",
+        "compile_cuda_graphs": "torch.compile + CUDA graphs",
+    }
+    body = [
+        [row["variant"], *(f"{row[s]['median']:.0f} ({row[s]['iqr']:.1f})" for s in setups)]
+        for row in rows
+    ]
+    return table(["Decode tok/s (IQR), batch 1", *setups.values()], body)
+
+
+# Each README block, the result file it is written from, and how.
+RENDERERS = {
+    "compare": ("compare", compare),
+    "batch": ("batch", batch),
+    "sensitivity": ("sensitivity", sensitivity),
+    "profile": ("profile", profile),
+    "layers": ("profile", layers),
+    "compile": ("compile", compiled),
+}
 
 
 def main() -> int:
     old = new = README.read_text(encoding="utf-8")
-    for name, render in RENDERERS.items():
-        path = RESULTS / f"{name}.json"
+    for name, (source, render) in RENDERERS.items():
+        path = RESULTS / f"{source}.json"
         text = render(json.loads(path.read_text())["rows"]) if path.exists() else PENDING
         block = f"<!-- {name} -->\n{text}\n<!-- /{name} -->"
         new, found = re.subn(
