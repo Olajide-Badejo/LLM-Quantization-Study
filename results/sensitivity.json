@@ -1,0 +1,70 @@
+{
+  "environment": {
+    "timestamp_utc": "2026-12-23T01:22:41+00:00",
+    "commit": "c11fe30c7ddaacf7ca4a7249b066617eec133faf",
+    "script_modified": false,
+    "model": "HuggingFaceTB/SmolLM2-360M",
+    "model_revision": "f8027fd0eaeea54caa13c31d31b9fdc459c38b49",
+    "dataset": "Salesforce/wikitext/wikitext-2-raw-v1/test-00000-of-00001.parquet",
+    "dataset_revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "context": 1024,
+    "int4_group_size": 32,
+    "gpu": "NVIDIA GeForce RTX 5070",
+    "driver": "621.40",
+    "torch": "2.13.0+cu130",
+    "cuda": "13.0",
+    "torchao": "0.18.0",
+    "transformers": "5.16.1",
+    "python": "3.14.4",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43"
+  },
+  "rows": [
+    {
+      "group": "none",
+      "perplexity": 13.0180863088156,
+      "tokens_scored": 300762
+    },
+    {
+      "group": "q_proj",
+      "perplexity": 13.124781397075164,
+      "delta": 0.1066950882595652,
+      "parameters": 29491200
+    },
+    {
+      "group": "k_proj",
+      "perplexity": 13.071065279523168,
+      "delta": 0.05297897070756896,
+      "parameters": 9830400
+    },
+    {
+      "group": "v_proj",
+      "perplexity": 13.350036972309343,
+      "delta": 0.33195066349374436,
+      "parameters": 9830400
+    },
+    {
+      "group": "o_proj",
+      "perplexity": 13.089504647109484,
+      "delta": 0.07141833829388489,
+      "parameters": 29491200
+    },
+    {
+      "group": "gate_proj",
+      "perplexity": 13.171226464871747,
+      "delta": 0.15314015605614806,
+      "parameters": 78643200
+    },
+    {
+      "group": "up_proj",
+      "perplexity": 13.282620444007314,
+      "delta": 0.264534135191715,
+      "parameters": 78643200
+    },
+    {
+      "group": "down_proj",
+      "perplexity": 13.815937345438021,
+      "delta": 0.7978510366224221,
+      "parameters": 78643200
+    }
+  ]
+}

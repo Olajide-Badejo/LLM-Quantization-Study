@@ -1,0 +1,98 @@
+{
+  "environment": {
+    "timestamp_utc": "2026-12-23T01:19:54+00:00",
+    "commit": "c11fe30c7ddaacf7ca4a7249b066617eec133faf",
+    "script_modified": false,
+    "model": "HuggingFaceTB/SmolLM2-360M",
+    "model_revision": "f8027fd0eaeea54caa13c31d31b9fdc459c38b49",
+    "dataset": "Salesforce/wikitext/wikitext-2-raw-v1/test-00000-of-00001.parquet",
+    "dataset_revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "context": 1024,
+    "int4_group_size": 32,
+    "gpu": "NVIDIA GeForce RTX 5070",
+    "driver": "621.40",
+    "torch": "2.13.0+cu130",
+    "cuda": "13.0",
+    "torchao": "0.18.0",
+    "transformers": "5.16.1",
+    "python": "3.14.4",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43"
+  },
+  "rows": [
+    {
+      "variant": "bf16",
+      "weights_bytes": 723642496,
+      "weights_allocated_bytes": 738274304,
+      "decode_tokens_per_s": {
+        "median": 55.702871324463516,
+        "iqr": 1.3820705550084895,
+        "runs": [
+          56.41101911166795,
+          54.6131849247197,
+          55.76635975482577,
+          55.702871324463516,
+          55.63911816960386,
+          55.02894855665946,
+          56.4889005746214
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 128
+      },
+      "decode_peak_bytes": 789901312,
+      "perplexity": 13.0180863088156,
+      "tokens_scored": 300762,
+      "disk_bytes": 723760443
+    },
+    {
+      "variant": "int8",
+      "weights_bytes": 410452096,
+      "weights_allocated_bytes": 410520576,
+      "decode_tokens_per_s": {
+        "median": 35.971574134604914,
+        "iqr": 2.742064025385922,
+        "runs": [
+          36.39917117862229,
+          35.971574134604914,
+          35.85174688351065,
+          36.752851103794036,
+          36.75150970899901,
+          33.53590191844053,
+          34.00944568361309
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 128
+      },
+      "decode_peak_bytes": 466903040,
+      "perplexity": 13.038197755857313,
+      "tokens_scored": 300762,
+      "disk_bytes": 410726395
+    },
+    {
+      "variant": "int4",
+      "weights_bytes": 310765696,
+      "weights_allocated_bytes": 323922944,
+      "decode_tokens_per_s": {
+        "median": 39.22262394434063,
+        "iqr": 0.538517997626613,
+        "runs": [
+          38.37395779012115,
+          38.83139282239615,
+          39.300420569531994,
+          39.006822141896066,
+          39.36991082002276,
+          39.57954920681913,
+          39.22262394434063
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 128
+      },
+      "decode_peak_bytes": 376238080,
+      "perplexity": 14.910058399453408,
+      "tokens_scored": 300762,
+      "disk_bytes": 310976443
+    }
+  ]
+}

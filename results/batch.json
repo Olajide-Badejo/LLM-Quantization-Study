@@ -1,0 +1,185 @@
+{
+  "environment": {
+    "timestamp_utc": "2026-12-23T01:21:38+00:00",
+    "commit": "c11fe30c7ddaacf7ca4a7249b066617eec133faf",
+    "script_modified": false,
+    "model": "HuggingFaceTB/SmolLM2-360M",
+    "model_revision": "f8027fd0eaeea54caa13c31d31b9fdc459c38b49",
+    "dataset": "Salesforce/wikitext/wikitext-2-raw-v1/test-00000-of-00001.parquet",
+    "dataset_revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "context": 1024,
+    "int4_group_size": 32,
+    "gpu": "NVIDIA GeForce RTX 5070",
+    "driver": "621.40",
+    "torch": "2.13.0+cu130",
+    "cuda": "13.0",
+    "torchao": "0.18.0",
+    "transformers": "5.16.1",
+    "python": "3.14.4",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43"
+  },
+  "rows": [
+    {
+      "variant": "bf16",
+      "batch": 1,
+      "decode_tokens_per_s": {
+        "median": 57.00718137663646,
+        "iqr": 1.9174364737931882,
+        "runs": [
+          57.00718137663646,
+          56.98040803389795,
+          55.474101179770656,
+          58.32721015465967,
+          57.96217200659533
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 64
+      }
+    },
+    {
+      "variant": "bf16",
+      "batch": 8,
+      "decode_tokens_per_s": {
+        "median": 450.3748534642559,
+        "iqr": 14.80005502065518,
+        "runs": [
+          466.0630097840822,
+          448.1575382032389,
+          448.09884023906676,
+          450.3748534642559,
+          459.79347869953386
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 64
+      }
+    },
+    {
+      "variant": "bf16",
+      "batch": 32,
+      "decode_tokens_per_s": {
+        "median": 1780.5447845624255,
+        "iqr": 43.16039152471376,
+        "runs": [
+          1713.6350894596303,
+          1790.970329488936,
+          1780.5447845624255,
+          1784.3747242105508,
+          1775.3891811904289
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 64
+      }
+    },
+    {
+      "variant": "int8",
+      "batch": 1,
+      "decode_tokens_per_s": {
+        "median": 38.17710658236233,
+        "iqr": 1.6665876192888334,
+        "runs": [
+          38.17710658236233,
+          38.81289438046864,
+          38.63704120735541,
+          36.924253294866375,
+          37.19250705438001
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 64
+      }
+    },
+    {
+      "variant": "int8",
+      "batch": 8,
+      "decode_tokens_per_s": {
+        "median": 307.0393558358534,
+        "iqr": 2.4807907110151746,
+        "runs": [
+          309.45139979597207,
+          307.0393558358534,
+          308.41872163606564,
+          306.1044566860577,
+          306.80408332394967
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 64
+      }
+    },
+    {
+      "variant": "int8",
+      "batch": 32,
+      "decode_tokens_per_s": {
+        "median": 1199.9530012202665,
+        "iqr": 25.960515739041284,
+        "runs": [
+          1207.7650303853588,
+          1199.9530012202665,
+          1182.3389231784242,
+          1203.1716594171771,
+          1176.6767351460292
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 64
+      }
+    },
+    {
+      "variant": "int4",
+      "batch": 1,
+      "decode_tokens_per_s": {
+        "median": 40.201897092908695,
+        "iqr": 1.663775878844291,
+        "runs": [
+          40.333191283353464,
+          40.201897092908695,
+          41.445064655083605,
+          39.47222799111579,
+          38.97847618963271
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 64
+      }
+    },
+    {
+      "variant": "int4",
+      "batch": 8,
+      "decode_tokens_per_s": {
+        "median": 324.6148443258925,
+        "iqr": 9.045450270155584,
+        "runs": [
+          326.1450117016135,
+          322.5262395812067,
+          313.2816288643753,
+          324.6148443258925,
+          327.75375728427963
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 64
+      }
+    },
+    {
+      "variant": "int4",
+      "batch": 32,
+      "decode_tokens_per_s": {
+        "median": 1292.5453090589663,
+        "iqr": 38.309017254866376,
+        "runs": [
+          1300.3824843966017,
+          1292.5453090589663,
+          1253.3706444141385,
+          1272.019541773446,
+          1301.6257363007155
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 64
+      }
+    }
+  ]
+}

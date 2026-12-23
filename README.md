@@ -6,9 +6,6 @@
 **What int8 and int4 weights do to the quality, speed, memory and size of a small
 language model on one consumer GPU, and which layers pay for it.**
 
-> **Status: the code is here, the measurements are not.** The benchmark has not
-> been run yet. The tables below fill in from the files in `results/` once it has.
-
 ## Questions
 
 1. How much quality does SmolLM2-360M lose with int8 and int4 weights?
@@ -16,24 +13,66 @@ language model on one consumer GPU, and which layers pay for it.**
    weights cancel the gain? Does the answer change with batch size?
 3. Which of the seven linear layers in a decoder block is most sensitive to int4?
 
+## What I found
+
+1. **int8 costs almost nothing in quality, int4 costs a lot.** Perplexity goes from
+   13.018 to 13.038 with int8 (0.15% worse) and to 14.910 with int4 (14.5% worse).
+   Two runs gave exactly the same perplexity, so even the small int8 change is not
+   noise.
+2. **Smaller weights did not decode faster. Both quantized versions were slower at
+   every batch size.** At batch 1, int8 decodes 36.0 tokens/s and int4 39.2, against
+   55.7 for bf16, even though their weights take 43% and 57% less memory. At batch
+   32 they are still 33% and 27% slower. One bf16 step takes about 18 ms, while
+   reading all 724 MB of weights at the card's rated 672 GB/s would take about
+   1.1 ms. So most of each step goes to something other than reading weights, and
+   making them smaller can only save a small part of it. The time per step barely
+   changes between batch 1 and batch 32 (17.5 and 18.0 ms for bf16), and the
+   quantized layers add about 7 to 10 ms per step at every batch size. I did not
+   measure where those extra milliseconds go. My guess is the extra work each
+   quantized layer does on every call in eager mode: int8 turns its weights back
+   into bf16 before multiplying, and int4 pads the activations.
+3. **`down_proj` hurts the most in total, `v_proj` hurts the most for its size.**
+   Quantizing only `down_proj` adds 0.80 to the perplexity, 42% of what full int4
+   adds. `v_proj` is eight times smaller than `gate_proj` but adds twice as much
+   (0.33 against 0.15), which makes it the most sensitive layer per parameter by a
+   factor of three. `k_proj`, the same size as `v_proj`, adds only 0.05. The seven
+   changes add up to 1.78, close to the 1.89 from quantizing everything at once.
+
 ## Results
 
 ### Quality, speed and memory
 
 <!-- compare -->
-*Not measured yet.*
+| Weights | Perplexity | Decode tok/s (IQR) | Weights on GPU | Peak | On disk |
+| --- | --- | --- | --- | --- | --- |
+| bf16 | 13.018 | 55.7 (1.4) | 724 MB | 790 MB | 724 MB |
+| int8 | 13.038 | 36.0 (2.7) | 410 MB | 467 MB | 411 MB |
+| int4 | 14.910 | 39.2 (0.5) | 311 MB | 376 MB | 311 MB |
 <!-- /compare -->
 
 ### Speed against batch size
 
 <!-- batch -->
-*Not measured yet.*
+| Decode tok/s (IQR) | batch 1 | batch 8 | batch 32 |
+| --- | --- | --- | --- |
+| bf16 | 57 (2) | 450 (15) | 1781 (43) |
+| int8 | 38 (2) | 307 (2) | 1200 (26) |
+| int4 | 40 (2) | 325 (9) | 1293 (38) |
 <!-- /batch -->
 
 ### Which layers are sensitive to int4
 
 <!-- sensitivity -->
-*Not measured yet.*
+| Only this layer in int4 | Parameters | Perplexity | Change | Per 100M params |
+| --- | --- | --- | --- | --- |
+| none, all bf16 | 0 | 13.018 |  |  |
+| `down_proj` | 78.6M | 13.816 | +0.798 | +1.015 |
+| `v_proj` | 9.8M | 13.350 | +0.332 | +3.377 |
+| `up_proj` | 78.6M | 13.283 | +0.265 | +0.336 |
+| `gate_proj` | 78.6M | 13.171 | +0.153 | +0.195 |
+| `q_proj` | 29.5M | 13.125 | +0.107 | +0.362 |
+| `o_proj` | 29.5M | 13.090 | +0.071 | +0.242 |
+| `k_proj` | 9.8M | 13.071 | +0.053 | +0.539 |
 <!-- /sensitivity -->
 
 ## How it is measured
@@ -48,7 +87,8 @@ language model on one consumer GPU, and which layers pay for it.**
   windows of 1024 tokens.
 - **Speed.** Greedy decoding with a KV cache after a 128 token prompt. Only the
   token by token part is timed. The first two runs are discarded, and the tables
-  show the median of the rest.
+  show the median of the rest. The first table generates 128 tokens and times seven
+  runs. The batch table generates 64 tokens and times five, to keep it short.
 - **Memory.** The bytes the weight tensors hold on the GPU, and the peak memory
   PyTorch allocated while decoding.
 - **Layer sensitivity.** Quantize one kind of layer in every block, leave the rest
@@ -60,8 +100,18 @@ if the two disagree.
 
 ## What it will not tell you
 
-- It covers one model on one GPU. A larger model spends more of its time on
-  arithmetic, so the speed results may not carry over.
+- It covers one model on one GPU. At batch 1 a larger model spends most of its time
+  reading weights from memory, which is exactly where smaller weights help, so the
+  speed results may not carry over.
+- Everything ran in eager mode, with no `torch.compile` and no CUDA graphs. The
+  speedups torchao publishes use `torch.compile`, so the speeds here are not
+  comparable with those.
+- Speed moves more between runs than the IQR within one run suggests. A second
+  run of `compare` was 2 to 7% faster for every variant. I would not trust a speed
+  difference smaller than that.
+- The int4 layout used here (`tile_packed_to_4d`) pads the input side of each
+  weight to a multiple of 1024, so int4 takes a little more memory than the bit
+  count alone suggests.
 - The perplexity code is my own. Compare the rows here with each other, not with
   published figures that use a different window or stride.
 - Perplexity is not task accuracy.
@@ -69,7 +119,8 @@ if the two disagree.
 
 ## Reproduce
 
-Needs Linux or WSL2, Python 3.11 or newer and an NVIDIA GPU. Install
+I ran it on WSL2 (Ubuntu 26.04) with Python 3.14, PyTorch 2.13 and an RTX 5070,
+and nowhere else. It needs an NVIDIA GPU and Python 3.11 or newer. Install
 [PyTorch with CUDA](https://pytorch.org/get-started/locally/) first.
 
 ```bash
