@@ -59,7 +59,8 @@ def config_for(variant: str) -> Any:
     if variant == "int8":
         return Int8WeightOnlyConfig()
     if variant == "int4":
-        # tile_packed_to_4d is the CUDA kernel that ships inside PyTorch itself.
+        # tile_packed_to_4d is the weight layout for PyTorch's built-in int4 kernel,
+        # _weight_int4pack_mm. The default layout needs an extra kernel package.
         return Int4WeightOnlyConfig(group_size=GROUP_SIZE, int4_packing_format="tile_packed_to_4d")
     raise ValueError(variant)
 
