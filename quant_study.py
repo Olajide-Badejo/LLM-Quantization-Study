@@ -1,10 +1,11 @@
 """Weight-only quantization of a small LLM: quality, speed, memory and size.
 
-Three subcommands, each writing one JSON file under results/:
+Four subcommands, each writing one JSON file under results/:
 
   compare      baseline against int8 and int4: perplexity, decode speed, memory, size
   sensitivity  quantize one group of layers at a time and measure the perplexity change
   batch        decode speed against batch size, to see where the overhead goes
+  profile      how much of a decode step the GPU spends running kernels
 
 Every variant starts from a fresh copy of the checkpoint, so nothing leaks from
 one measurement into the next.
@@ -32,6 +33,8 @@ import torch
 import torchao
 import transformers
 from huggingface_hub import hf_hub_download
+from torch.autograd import DeviceType
+from torch.profiler import ProfilerActivity
 from torch.utils._python_dispatch import is_traceable_wrapper_subclass
 from torchao.quantization import Int4WeightOnlyConfig, Int8WeightOnlyConfig, quantize_
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -283,11 +286,65 @@ def batch(ids: torch.Tensor) -> None:
     save("batch", rows)
 
 
+@torch.inference_mode()
+def profile(ids: torch.Tensor, steps: int = 32) -> None:
+    """Time the GPU spends running work during decoding, against the time per step.
+    The profiler slows the CPU side down, so the time per step comes from the same
+    steps run without it. Once the profiler has run, the whole process stays slower,
+    so every variant is timed before any of them is profiled."""
+    speeds = {}
+    for variant in VARIANTS:
+        release()
+        model = load(variant)
+        speeds[variant] = decode_speed(model, ids, new_tokens=steps)
+        del model
+    prompt = ids[:128].view(1, 128).to("cuda")
+    rows = []
+    for variant in VARIANTS:
+        release()
+        model = load(variant)
+        speed = speeds[variant]
+        out = model(prompt, use_cache=True)
+        past, tok = out.past_key_values, out.logits[:, -1:].argmax(-1)
+        torch.cuda.synchronize()
+        with torch.profiler.profile(activities=[ProfilerActivity.CUDA]) as prof:
+            for _ in range(steps):
+                out = model(tok, past_key_values=past, use_cache=True)
+                past, tok = out.past_key_values, out.logits[:, -1:].argmax(-1)
+            torch.cuda.synchronize()
+        times: dict[str, list[float]] = {}
+        for event in prof.events():
+            if event.device_type == DeviceType.CUDA:
+                times.setdefault(event.name, []).append(event.device_time / 1e3)
+        kernels = {n: t for n, t in times.items() if not n.startswith(("Memset", "Memcpy"))}
+        top = sorted(kernels.items(), key=lambda item: sum(item[1]), reverse=True)[:5]
+        row = {
+            "variant": variant,
+            "steps": steps,
+            "decode_tokens_per_s": speed,
+            "gpu_busy_ms_per_step": sum(map(sum, times.values())) / steps,
+            "kernels_per_step": sum(map(len, kernels.values())) / steps,
+            "top_kernels": [
+                {"name": n, "ms_per_step": sum(t) / steps, "calls_per_step": len(t) / steps}
+                for n, t in top
+            ],
+        }
+        rows.append(row)
+        print(
+            f"{variant:5} step {1e3 / speed['median']:.1f} ms  "
+            f"gpu busy {row['gpu_busy_ms_per_step']:.1f} ms  "
+            f"{row['kernels_per_step']:.0f} kernels per step",
+            flush=True,
+        )
+        del model, out, past, prof
+    save("profile", rows)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["compare", "sensitivity", "batch"])
+    parser.add_argument("command", choices=["compare", "sensitivity", "batch", "profile"])
     args = parser.parse_args()
-    commands = {"compare": compare, "sensitivity": sensitivity, "batch": batch}
+    commands = {"compare": compare, "sensitivity": sensitivity, "batch": batch, "profile": profile}
     commands[args.command](test_tokens())
 
 

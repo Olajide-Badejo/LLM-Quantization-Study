@@ -69,9 +69,30 @@ def batch(rows: list[dict[str, Any]]) -> str:
     return table(["Decode tok/s (IQR)", *(f"batch {size}" for size in sizes)], body)
 
 
+def profile(rows: list[dict[str, Any]]) -> str:
+    body = []
+    for row in rows:
+        step = 1e3 / row["decode_tokens_per_s"]["median"]
+        busy = row["gpu_busy_ms_per_step"]
+        body.append(
+            [
+                row["variant"],
+                f"{step:.1f} ms",
+                f"{busy:.1f} ms",
+                f"{step - busy:.1f} ms",
+                f"{row['kernels_per_step']:.0f}",
+            ]
+        )
+    header = ["Weights", "Time per step", "GPU busy", "GPU idle", "Kernels per step"]
+    return table(header, body)
+
+
+RENDERERS = {"compare": compare, "batch": batch, "sensitivity": sensitivity, "profile": profile}
+
+
 def main() -> int:
     old = new = README.read_text(encoding="utf-8")
-    for name, render in {"compare": compare, "sensitivity": sensitivity, "batch": batch}.items():
+    for name, render in RENDERERS.items():
         path = RESULTS / f"{name}.json"
         text = render(json.loads(path.read_text())["rows"]) if path.exists() else PENDING
         block = f"<!-- {name} -->\n{text}\n<!-- /{name} -->"

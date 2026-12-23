@@ -60,6 +60,12 @@ language model on one consumer GPU, and which layers pay for it.**
 | int4 | 40 (2) | 325 (9) | 1293 (38) |
 <!-- /batch -->
 
+### Where a decode step goes
+
+<!-- profile -->
+*Not measured yet.*
+<!-- /profile -->
+
 ### Which layers are sensitive to int4
 
 <!-- sensitivity -->
@@ -91,6 +97,11 @@ language model on one consumer GPU, and which layers pay for it.**
   runs. The batch table generates 64 tokens and times five, to keep it short.
 - **Memory.** The bytes the weight tensors hold on the GPU, and the peak memory
   PyTorch allocated while decoding.
+- **Profile.** 32 decode steps at batch 1 after the same prompt, timed without the
+  profiler, then run again under the PyTorch profiler to add up how long the GPU
+  spent running kernels. The rest of each step, the GPU waits for the CPU. Every
+  variant is timed before any is profiled, because a process that has run the
+  profiler once stays slower afterwards.
 - **Layer sensitivity.** Quantize one kind of layer in every block, leave the rest
   in bf16, and measure perplexity again.
 
@@ -129,6 +140,7 @@ pip install -r requirements.txt
 python quant_study.py compare
 python quant_study.py batch
 python quant_study.py sensitivity
+python quant_study.py profile
 python scripts/render_tables.py
 ```
 
