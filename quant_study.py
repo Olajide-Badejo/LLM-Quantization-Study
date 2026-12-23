@@ -32,6 +32,7 @@ import torch
 import torchao
 import transformers
 from huggingface_hub import hf_hub_download
+from torch.utils._python_dispatch import is_traceable_wrapper_subclass
 from torchao.quantization import Int4WeightOnlyConfig, Int8WeightOnlyConfig, quantize_
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -146,6 +147,28 @@ def decode_speed(
     }
 
 
+def weight_bytes(model: torch.nn.Module) -> int:
+    """Bytes the parameters and buffers hold. Each storage counts once, so the weight
+    that lm_head shares with the embedding is not counted twice."""
+    seen: set[tuple[int, int]] = set()
+
+    def size(t: torch.Tensor | None) -> int:
+        if t is None:
+            return 0
+        if is_traceable_wrapper_subclass(t):
+            # A quantized weight wraps plain tensors: the packed values and their scales.
+            names, _ = t.__tensor_flatten__()
+            return sum(size(getattr(t, name)) for name in names)
+        storage = t.untyped_storage()
+        key = (storage.data_ptr(), storage.nbytes())
+        if key in seen:
+            return 0
+        seen.add(key)
+        return storage.nbytes()
+
+    return sum(size(t) for t in [*model.parameters(), *model.buffers()])
+
+
 def disk_bytes(model: torch.nn.Module) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "weights.pt")
@@ -197,10 +220,16 @@ def compare(ids: torch.Tensor) -> None:
         release()
         # PyTorch keeps the cuBLAS workspace that earlier variants allocated, and
         # empty_cache() does not free it, so count only what loading this variant adds.
+        # The allocator rounds blocks up by an amount that depends on the order of
+        # allocation, so the table shows the tensor bytes and this is kept alongside.
         before = torch.cuda.memory_allocated()
         model = load(variant)
         release()
-        row = {"variant": variant, "weights_bytes": torch.cuda.memory_allocated() - before}
+        row = {
+            "variant": variant,
+            "weights_bytes": weight_bytes(model),
+            "weights_allocated_bytes": torch.cuda.memory_allocated() - before,
+        }
         row["decode_tokens_per_s"] = decode_speed(model, ids)
         row["decode_peak_bytes"] = torch.cuda.max_memory_allocated()
         row["perplexity"], row["tokens_scored"] = perplexity(model, ids)

@@ -49,7 +49,8 @@ language model on one consumer GPU, and which layers pay for it.**
 - **Speed.** Greedy decoding with a KV cache after a 128 token prompt. Only the
   token by token part is timed. The first two runs are discarded, and the tables
   show the median of the rest.
-- **Memory.** Allocated GPU memory after loading, and the peak while decoding.
+- **Memory.** The bytes the weight tensors hold on the GPU, and the peak memory
+  PyTorch allocated while decoding.
 - **Layer sensitivity.** Quantize one kind of layer in every block, leave the rest
   in bf16, and measure perplexity again.
 
