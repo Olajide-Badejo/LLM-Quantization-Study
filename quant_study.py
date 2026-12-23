@@ -1,11 +1,13 @@
 """Weight-only quantization of a small LLM: quality, speed, memory and size.
 
-Four subcommands, each writing one JSON file under results/:
+Five subcommands, each writing one JSON file under results/:
 
-  compare      baseline against int8 and int4: perplexity, decode speed, memory, size
+  compare      baseline against int8, int4 and a mixed int4: perplexity, speed, memory, size
   sensitivity  quantize one group of layers at a time and measure the perplexity change
   batch        decode speed against batch size, to see where the overhead goes
-  profile      how much of a decode step the GPU spends running kernels
+  profile      how much of a decode step the GPU spends running kernels, and the CPU
+               cost of each linear layer
+  compile      decode speed with torch.compile, with and without CUDA graphs
 
 Every variant starts from a fresh copy of the checkpoint, so nothing leaks from
 one measurement into the next.
@@ -21,6 +23,7 @@ import os
 import platform
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Callable
@@ -37,7 +40,7 @@ from torch.autograd import DeviceType
 from torch.profiler import ProfilerActivity
 from torch.utils._python_dispatch import is_traceable_wrapper_subclass
 from torchao.quantization import Int4WeightOnlyConfig, Int8WeightOnlyConfig, quantize_
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoTokenizer, StaticCache
 
 # Both revisions are pinned, so a later upload cannot change the numbers.
 MODEL = "HuggingFaceTB/SmolLM2-360M"
@@ -54,6 +57,9 @@ CONTEXT = 1024
 
 # The seven linear layers in every decoder block.
 LINEAR_LAYERS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+ATTENTION = ("q_proj", "k_proj", "v_proj", "o_proj")
+MIXED_KEEPS_BF16 = ("down_proj", "v_proj")
+BATCH_SIZES = (1, 8, 32)
 
 
 LayerFilter = Callable[[torch.nn.Module, str], bool]
@@ -75,11 +81,19 @@ def in_blocks(module: torch.nn.Module, name: str) -> bool:
     return isinstance(module, torch.nn.Linear) and ".layers." in f".{name}"
 
 
+def mixed(module: torch.nn.Module, name: str) -> bool:
+    """The layers the mixed variant puts in int4: all but the two kinds that int4
+    hurts most in the sensitivity results, which stay in bf16."""
+    return in_blocks(module, name) and not name.endswith(MIXED_KEEPS_BF16)
+
+
 def load(variant: str = "bf16", layer_filter: LayerFilter = in_blocks) -> torch.nn.Module:
     model = AutoModelForCausalLM.from_pretrained(
         MODEL, revision=MODEL_REVISION, dtype=torch.bfloat16
     )
     model = model.to("cuda").eval()
+    if variant == "mixed":
+        variant, layer_filter = "int4", mixed
     if variant != "bf16":
         quantize_(model, config_for(variant), filter_fn=layer_filter)
     return model
@@ -100,11 +114,16 @@ def test_tokens() -> torch.Tensor:
 
 @torch.inference_mode()
 def perplexity(model: torch.nn.Module, ids: torch.Tensor, batch: int = 4) -> tuple[float, int]:
-    """Perplexity over non-overlapping windows. Returns (perplexity, tokens scored)."""
-    windows = ids[: len(ids) // CONTEXT * CONTEXT].view(-1, CONTEXT)
+    """Perplexity over non-overlapping windows. The tokens left over after the last
+    full window form one shorter window, so the whole test set is used.
+    Returns (perplexity, tokens scored)."""
+    full = len(ids) // CONTEXT * CONTEXT
+    chunks = list(ids[:full].view(-1, CONTEXT).split(batch))
+    if full < len(ids):
+        chunks.append(ids[full:].unsqueeze(0))
     total, count = 0.0, 0
-    for i in range(0, len(windows), batch):
-        x = windows[i : i + batch].to("cuda")
+    for chunk in chunks:
+        x = chunk.to("cuda")
         logits = model(x, use_cache=False).logits[:, :-1].float()
         loss = torch.nn.functional.cross_entropy(
             logits.reshape(-1, logits.shape[-1]), x[:, 1:].reshape(-1), reduction="sum"
@@ -219,7 +238,7 @@ def save(name: str, rows: list[dict[str, Any]]) -> None:
 
 def compare(ids: torch.Tensor) -> None:
     rows = []
-    for variant in VARIANTS:
+    for variant in [*VARIANTS, "mixed"]:
         release()
         # PyTorch keeps the cuBLAS workspace that earlier variants allocated, and
         # empty_cache() does not free it, so count only what loading this variant adds.
@@ -286,65 +305,208 @@ def batch(ids: torch.Tensor) -> None:
     save("batch", rows)
 
 
+def layer_cost(layer: torch.nn.Module, calls: int = 200, repeats: int = 5) -> dict[str, Any]:
+    """CPU time for one call of a linear layer at batch 1, and how many Python
+    functions that call runs. The clock stops without waiting for the GPU, so it
+    measures only the CPU's part."""
+    x = torch.randn(1, 1, layer.in_features, device="cuda", dtype=torch.bfloat16)
+    layer(x)
+    times = []
+    for _ in range(repeats):
+        torch.cuda.synchronize()
+        start = time.perf_counter()
+        for _ in range(calls):
+            layer(x)
+        times.append((time.perf_counter() - start) / calls * 1e6)
+    torch.cuda.synchronize()
+    python_calls = 0
+
+    def count(frame: Any, event: str, arg: Any) -> None:
+        nonlocal python_calls
+        python_calls += event == "call"
+
+    sys.setprofile(count)
+    layer(x)
+    sys.setprofile(None)
+    return {"cpu_us_per_call": statistics.median(times), "python_calls": python_calls}
+
+
 @torch.inference_mode()
 def profile(ids: torch.Tensor, steps: int = 32) -> None:
-    """Time the GPU spends running work during decoding, against the time per step.
-    The profiler slows the CPU side down, so the time per step comes from the same
-    steps run without it. Once the profiler has run, the whole process stays slower,
-    so every variant is timed before any of them is profiled."""
-    speeds = {}
+    """Time the GPU spends running work during decoding, against the time per step,
+    and the CPU cost of one call of each linear layer. The profiler slows the CPU
+    side down, so the time per step comes from the same steps run without it. Once
+    the profiler has run, the whole process stays slower, so everything is timed
+    before anything is profiled."""
+    speeds, layers = {}, {}
     for variant in VARIANTS:
         release()
         model = load(variant)
-        speeds[variant] = decode_speed(model, ids, new_tokens=steps)
+        for size in BATCH_SIZES:
+            speeds[variant, size] = decode_speed(model, ids, batch=size, new_tokens=steps)
+        block = model.model.layers[0]
+        costs = {
+            name: layer_cost(getattr(block.self_attn if name in ATTENTION else block.mlp, name))
+            for name in LINEAR_LAYERS
+        }
+        per_step = len(model.model.layers) * sum(c["cpu_us_per_call"] for c in costs.values())
+        layers[variant] = {"linear_layers": costs, "linear_cpu_ms_per_step": per_step / 1e3}
         del model
-    prompt = ids[:128].view(1, 128).to("cuda")
     rows = []
     for variant in VARIANTS:
         release()
         model = load(variant)
-        speed = speeds[variant]
-        out = model(prompt, use_cache=True)
-        past, tok = out.past_key_values, out.logits[:, -1:].argmax(-1)
-        torch.cuda.synchronize()
-        with torch.profiler.profile(activities=[ProfilerActivity.CUDA]) as prof:
-            for _ in range(steps):
-                out = model(tok, past_key_values=past, use_cache=True)
-                past, tok = out.past_key_values, out.logits[:, -1:].argmax(-1)
-            torch.cuda.synchronize()
-        times: dict[str, list[float]] = {}
-        for event in prof.events():
-            if event.device_type == DeviceType.CUDA:
-                times.setdefault(event.name, []).append(event.device_time / 1e3)
-        kernels = {n: t for n, t in times.items() if not n.startswith(("Memset", "Memcpy"))}
-        top = sorted(kernels.items(), key=lambda item: sum(item[1]), reverse=True)[:5]
-        row = {
-            "variant": variant,
-            "steps": steps,
-            "decode_tokens_per_s": speed,
-            "gpu_busy_ms_per_step": sum(map(sum, times.values())) / steps,
-            "kernels_per_step": sum(map(len, kernels.values())) / steps,
-            "top_kernels": [
-                {"name": n, "ms_per_step": sum(t) / steps, "calls_per_step": len(t) / steps}
-                for n, t in top
-            ],
-        }
-        rows.append(row)
-        print(
-            f"{variant:5} step {1e3 / speed['median']:.1f} ms  "
-            f"gpu busy {row['gpu_busy_ms_per_step']:.1f} ms  "
-            f"{row['kernels_per_step']:.0f} kernels per step",
-            flush=True,
-        )
-        del model, out, past, prof
+        for size in BATCH_SIZES:
+            rows.append(profile_steps(model, ids, variant, size, steps, speeds[variant, size]))
+        rows[-len(BATCH_SIZES)].update(layers[variant])
+        del model
     save("profile", rows)
 
 
+def profile_steps(
+    model: torch.nn.Module,
+    ids: torch.Tensor,
+    variant: str,
+    size: int,
+    steps: int,
+    speed: dict[str, Any],
+) -> dict[str, Any]:
+    """Profile the decode steps the speed was measured on and add up the GPU time."""
+    prompt = ids[: size * 128].view(size, 128).to("cuda")
+    out = model(prompt, use_cache=True)
+    past, tok = out.past_key_values, out.logits[:, -1:].argmax(-1)
+    torch.cuda.synchronize()
+    with torch.profiler.profile(activities=[ProfilerActivity.CUDA]) as prof:
+        for _ in range(steps):
+            out = model(tok, past_key_values=past, use_cache=True)
+            past, tok = out.past_key_values, out.logits[:, -1:].argmax(-1)
+        torch.cuda.synchronize()
+    times: dict[str, list[float]] = {}
+    for event in prof.events():
+        if event.device_type == DeviceType.CUDA:
+            times.setdefault(event.name, []).append(event.device_time / 1e3)
+    kernels = {n: t for n, t in times.items() if not n.startswith(("Memset", "Memcpy"))}
+    top = sorted(kernels.items(), key=lambda item: sum(item[1]), reverse=True)[:5]
+    row = {
+        "variant": variant,
+        "batch": size,
+        "steps": steps,
+        "decode_tokens_per_s": speed,
+        "gpu_busy_ms_per_step": sum(map(sum, times.values())) / steps,
+        "kernels_per_step": sum(map(len, kernels.values())) / steps,
+        "top_kernels": [
+            {"name": n, "ms_per_step": sum(t) / steps, "calls_per_step": len(t) / steps}
+            for n, t in top
+        ],
+    }
+    print(
+        f"{variant:5} batch {size:2}  step {size * 1e3 / speed['median']:.1f} ms  "
+        f"gpu busy {row['gpu_busy_ms_per_step']:.1f} ms  "
+        f"{row['kernels_per_step']:.0f} kernels per step",
+        flush=True,
+    )
+    return row
+
+
+@torch.inference_mode()
+def greedy(
+    model: torch.nn.Module,
+    step: Callable[..., Any],
+    prompt: torch.Tensor,
+    new_tokens: int,
+    static: bool = False,
+    tokens: list[torch.Tensor] | None = None,
+) -> float:
+    """Greedy decode where step, the model or a compiled version of it, makes each new
+    token. Times only the token by token part, like decode_once. static preallocates
+    the KV cache, which gives the fixed shapes CUDA graphs need."""
+    length = prompt.shape[1]
+    positions = torch.arange(length + new_tokens, device="cuda")
+    if static:
+        cache = StaticCache(config=model.config, max_cache_len=length + new_tokens)
+        out = model(prompt, past_key_values=cache, cache_position=positions[:length])
+    else:
+        out = model(prompt, use_cache=True)
+    past, tok = out.past_key_values, out.logits[:, -1:].argmax(-1)
+    extra = {}
+    torch.cuda.synchronize()
+    start = time.perf_counter()
+    for i in range(length, length + new_tokens):
+        if static:
+            torch.compiler.cudagraph_mark_step_begin()
+            extra = {"cache_position": positions[i : i + 1]}
+        out = step(tok, past_key_values=past, use_cache=True, **extra)
+        past, tok = out.past_key_values, out.logits[:, -1:].argmax(-1)
+        if tokens is not None:
+            tokens.append(tok)
+    torch.cuda.synchronize()
+    return prompt.shape[0] * new_tokens / (time.perf_counter() - start)
+
+
+def compiled(ids: torch.Tensor, new_tokens: int = 128, repeats: int = 7, warmup: int = 2) -> None:
+    """Decode speed at batch 1 in eager mode, with torch.compile, and with torch.compile
+    and CUDA graphs. Each setup's first 32 tokens are checked against eager mode."""
+    prompt = ids[:128].view(1, 128).to("cuda")
+    setups = {
+        "eager": (None, False),
+        "compile": ("default", False),
+        "compile_cuda_graphs": ("reduce-overhead", True),
+    }
+    rows = []
+    for variant in VARIANTS:
+        release()
+        model = load(variant)
+        reference: list[torch.Tensor] = []
+        greedy(model, model, prompt, 32, tokens=reference)
+        row: dict[str, Any] = {"variant": variant}
+        for setup, (mode, static) in setups.items():
+            torch._dynamo.reset()
+            step = model if mode is None else torch.compile(model, mode=mode, fullgraph=True)
+            tokens: list[torch.Tensor] = []
+            start = time.perf_counter()
+            greedy(model, step, prompt, 32, static, tokens)
+            first_call = time.perf_counter() - start
+            same = 0
+            while same < len(tokens) and torch.equal(tokens[same], reference[same]):
+                same += 1
+            runs = [
+                greedy(model, step, prompt, new_tokens, static) for _ in range(warmup + repeats)
+            ]
+            runs = runs[warmup:]
+            q = statistics.quantiles(runs, n=4)
+            row[setup] = {
+                "median": statistics.median(runs),
+                "iqr": q[2] - q[0],
+                "runs": runs,
+                "warmup_discarded": warmup,
+                "new_tokens": new_tokens,
+                "first_call_s": first_call,
+                "tokens_matching_eager": f"{same}/{len(tokens)}",
+            }
+            print(
+                f"{variant:5} {setup:20} {row[setup]['median']:6.1f} tok/s "
+                f"(iqr {row[setup]['iqr']:.1f})  first call {first_call:.0f} s  "
+                f"same tokens as eager {same}/{len(tokens)}",
+                flush=True,
+            )
+            del step
+        torch._dynamo.reset()
+        rows.append(row)
+        del model
+    save("compile", rows)
+
+
 def main() -> None:
+    commands = {
+        "compare": compare,
+        "sensitivity": sensitivity,
+        "batch": batch,
+        "profile": profile,
+        "compile": compiled,
+    }
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["compare", "sensitivity", "batch", "profile"])
+    parser.add_argument("command", choices=list(commands))
     args = parser.parse_args()
-    commands = {"compare": compare, "sensitivity": sensitivity, "batch": batch, "profile": profile}
     commands[args.command](test_tokens())
 
 
