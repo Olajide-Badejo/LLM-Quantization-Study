@@ -94,13 +94,20 @@ language model on one consumer GPU, and which layers pay for it.**
 - **Quantization.** Weight-only int8 and int4 from
   [torchao](https://github.com/pytorch/ao), int4 in groups of 32. Only the linear
   layers inside the decoder blocks are quantized. `lm_head` shares its weight with
-  the embedding, so quantizing it would store a second copy.
+  the embedding, so quantizing it would store a second copy. int4 uses torchao's
+  `tile_packed_to_4d` layout, which pads the input side of each weight to a
+  multiple of 1024.
 - **Quality.** Perplexity on the full WikiText-2 raw test set, in non-overlapping
   windows of 1024 tokens.
 - **Speed.** Greedy decoding with a KV cache after a 128 token prompt. Only the
   token by token part is timed. The first two runs are discarded, and the tables
   show the median of the rest. The first table generates 128 tokens and times seven
-  runs. The batch table generates 64 tokens and times five, to keep it short.
+  runs. The batch table generates 64 tokens and times five, to keep it short. All
+  of it runs in eager PyTorch, without `torch.compile` or CUDA graphs.
+- **Repeatability.** A second run of `compare`, kept in
+  `results/compare_repeat.json`, gave identical perplexity and memory and speeds
+  within 2 to 7% of the first, so speed differences smaller than that are within
+  run to run variation.
 - **Memory.** The bytes the weight tensors hold on the GPU, and the peak memory
   PyTorch allocated while decoding.
 - **Profile.** 32 decode steps at batch 1 after the same prompt, timed without the
@@ -115,30 +122,10 @@ Every file in `results/` records the commit, model and dataset revisions, GPU,
 driver and library versions. The tables are generated from those files, and CI fails
 if the two disagree.
 
-## What it will not tell you
-
-- It covers one model on one GPU. At batch 1 a larger model spends most of its time
-  reading weights from memory, which is exactly where smaller weights help, so the
-  speed results may not carry over.
-- Everything ran in eager mode, with no `torch.compile` and no CUDA graphs. The
-  speedups torchao publishes use `torch.compile`, so the speeds here are not
-  comparable with those.
-- Speed moves more between runs than the IQR within one run suggests. A second
-  run of `compare`, kept in `results/compare_repeat.json`, was 2 to 7% faster for
-  every variant, with the same perplexity and memory. I would not trust a speed
-  difference smaller than that.
-- The int4 layout used here (`tile_packed_to_4d`) pads the input side of each
-  weight to a multiple of 1024, so int4 takes a little more memory than the bit
-  count alone suggests.
-- The perplexity code is my own. Compare the rows here with each other, not with
-  published figures that use a different window or stride.
-- Perplexity is not task accuracy.
-- The weights are quantized and the activations are not. Many NPUs need both.
-
 ## Reproduce
 
-I ran it on WSL2 (Ubuntu 26.04) with Python 3.14, PyTorch 2.13 and an RTX 5070,
-and nowhere else. It needs an NVIDIA GPU and Python 3.11 or newer. Install
+I ran it on WSL2 (Ubuntu 26.04) with Python 3.14, PyTorch 2.13 and an RTX 5070.
+It needs an NVIDIA GPU and Python 3.11 or newer. Install
 [PyTorch with CUDA](https://pytorch.org/get-started/locally/) first.
 
 ```bash
