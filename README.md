@@ -154,7 +154,7 @@ python scripts/render_tables.py
 
 ```text
 quant_study.py              the benchmark
-results/                    one JSON file per command, created by the first run
+results/                    one JSON file per command, plus a second compare run
 scripts/render_tables.py    writes the README tables from results/
 scripts/check_no_dashes.py  style check used in CI
 ```
