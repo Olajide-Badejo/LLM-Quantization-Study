@@ -20,7 +20,8 @@ PENDING = "*Not measured yet.*"
 
 def table(header: list[str], rows: list[list[str]]) -> str:
     lines = [header, ["---"] * len(header), *rows]
-    return "\n".join("| " + " | ".join(line) + " |" for line in lines)
+    # An empty cell gets a single space, the same padding as every other cell.
+    return "\n".join("|" + "|".join(f" {c} " if c else " " for c in line) + "|" for line in lines)
 
 
 def compare(rows: list[dict[str, Any]]) -> str:

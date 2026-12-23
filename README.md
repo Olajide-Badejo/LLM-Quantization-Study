@@ -77,7 +77,7 @@ language model on one consumer GPU, and which layers pay for it.**
 <!-- sensitivity -->
 | Only this layer in int4 | Parameters | Perplexity | Change | Per 100M params |
 | --- | --- | --- | --- | --- |
-| none, all bf16 | 0 | 13.018 |  |  |
+| none, all bf16 | 0 | 13.018 | | |
 | `down_proj` | 78.6M | 13.816 | +0.798 | +1.015 |
 | `v_proj` | 9.8M | 13.350 | +0.332 | +3.377 |
 | `up_proj` | 78.6M | 13.283 | +0.265 | +0.336 |
