@@ -22,15 +22,17 @@ language model on one consumer GPU, and which layers pay for it.**
 2. **Smaller weights did not decode faster. Both quantized versions were slower at
    every batch size.** At batch 1, int8 decodes 36.0 tokens/s and int4 39.2, against
    55.7 for bf16, even though their weights take 43% and 57% less memory. At batch
-   32 they are still 33% and 27% slower. One bf16 step takes about 18 ms, while
-   reading all 724 MB of weights at the card's rated 672 GB/s would take about
-   1.1 ms. So most of each step goes to something other than reading weights, and
-   making them smaller can only save a small part of it. The time per step barely
-   changes between batch 1 and batch 32 (17.5 and 18.0 ms for bf16), and the
-   quantized layers add about 7 to 10 ms per step at every batch size. I did not
-   measure where those extra milliseconds go. My guess is the extra work each
-   quantized layer does on every call in eager mode: int8 turns its weights back
-   into bf16 before multiplying, and int4 pads the activations.
+   32 they are still 33% and 27% slower. The profile shows why. In an 18 ms bf16
+   step the GPU runs kernels for only 3.5 ms and spends the rest waiting for the
+   CPU. Reading all 724 MB of weights at the card's rated 672 GB/s would take about
+   1.1 ms, so smaller weights can only save a small part of the step. int4 does cut
+   the GPU time, to 2.8 ms, but adds 9.0 ms of waiting. int8 adds 6.6 ms of
+   waiting and 2.4 ms of GPU time. Converting its weights back to bf16 before every
+   multiply takes 2.7 ms per step on its own. The extra waiting comes to about
+   30 µs per quantized layer for int8 and 40 µs for int4, while int4 launches only
+   one extra kernel per layer and bf16 waits about 11 µs per kernel on average. My
+   guess is that most of it is the Python code torchao runs to route each call
+   through its quantized weight types, but I did not measure that part directly.
 3. **`down_proj` hurts the most in total, `v_proj` hurts the most for its size.**
    Quantizing only `down_proj` adds 0.80 to the perplexity, 42% of what full int4
    adds. `v_proj` is eight times smaller than `gate_proj` but adds twice as much
@@ -63,7 +65,11 @@ language model on one consumer GPU, and which layers pay for it.**
 ### Where a decode step goes
 
 <!-- profile -->
-*Not measured yet.*
+| Weights | Time per step | GPU busy | GPU idle | Kernels per step |
+| --- | --- | --- | --- | --- |
+| bf16 | 18.3 ms | 3.5 ms | 14.8 ms | 1302 |
+| int8 | 27.3 ms | 5.9 ms | 21.5 ms | 1974 |
+| int4 | 26.6 ms | 2.8 ms | 23.8 ms | 1526 |
 <!-- /profile -->
 
 ### Which layers are sensitive to int4

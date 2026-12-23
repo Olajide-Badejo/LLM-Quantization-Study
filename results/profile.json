@@ -1,0 +1,170 @@
+{
+  "environment": {
+    "timestamp_utc": "2026-12-23T07:59:28+00:00",
+    "commit": "faab995a25b08a247db73cdc22de0e25bf47acee",
+    "script_modified": false,
+    "model": "HuggingFaceTB/SmolLM2-360M",
+    "model_revision": "f8027fd0eaeea54caa13c31d31b9fdc459c38b49",
+    "dataset": "Salesforce/wikitext/wikitext-2-raw-v1/test-00000-of-00001.parquet",
+    "dataset_revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "context": 1024,
+    "int4_group_size": 32,
+    "gpu": "NVIDIA GeForce RTX 5070",
+    "driver": "621.40",
+    "torch": "2.13.0+cu130",
+    "cuda": "13.0",
+    "torchao": "0.18.0",
+    "transformers": "5.16.1",
+    "python": "3.14.4",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43"
+  },
+  "rows": [
+    {
+      "variant": "bf16",
+      "steps": 32,
+      "decode_tokens_per_s": {
+        "median": 54.557016391019225,
+        "iqr": 2.9265507581840566,
+        "runs": [
+          55.808379917860925,
+          50.486314151503805,
+          52.88182915967687,
+          56.470395575538426,
+          55.19469894557236,
+          53.029892048211146,
+          54.557016391019225
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 32
+      },
+      "gpu_busy_ms_per_step": 3.4961609375002616,
+      "kernels_per_step": 1302.0,
+      "top_kernels": [
+        {
+          "name": "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8>(cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8::Params)",
+          "ms_per_step": 0.714089562500048,
+          "calls_per_step": 64.0
+        },
+        {
+          "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 7, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)",
+          "ms_per_step": 0.6878631874999145,
+          "calls_per_step": 128.0
+        },
+        {
+          "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)",
+          "ms_per_step": 0.5389262500000188,
+          "calls_per_step": 33.0
+        },
+        {
+          "name": "void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<64, 128, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<64, 128, 128, 4, cutlass::bfloat16_t> >, false, false, false, false, false, true, false, false>(pytorch_flash::Flash_fwd_params)",
+          "ms_per_step": 0.28340009375004194,
+          "calls_per_step": 32.0
+        },
+        {
+          "name": "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16, at::native::binary_internal::MulFunctor<float> > >(at::TensorIteratorBase&, at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16, at::native::binary_internal::MulFunctor<float> > const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16, at::native::binary_internal::MulFunctor<float> > >(at::TensorIteratorBase&, at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16, at::native::binary_internal::MulFunctor<float> > const&)::{lambda(int)#1})",
+          "ms_per_step": 0.1731931562500689,
+          "calls_per_step": 128.0
+        }
+      ]
+    },
+    {
+      "variant": "int8",
+      "steps": 32,
+      "decode_tokens_per_s": {
+        "median": 36.57515610030705,
+        "iqr": 1.4966227385173667,
+        "runs": [
+          35.29964135182141,
+          36.796264090338774,
+          35.77517670072244,
+          36.57515610030705,
+          36.629955666997965,
+          33.956152877997205,
+          37.673389553730864
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 32
+      },
+      "gpu_busy_ms_per_step": 5.867636093749944,
+      "kernels_per_step": 1974.0,
+      "top_kernels": [
+        {
+          "name": "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}, std::array<char*, 2ul>, 4, TrivialOffsetCalculator<1, unsigned int>, TrivialOffsetCalculator<1, unsigned int>, at::native::memory::LoadWithCast<1>, at::native::memory::StoreWithCast<1> >(int, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}, std::array<char*, 2ul>, TrivialOffsetCalculator<1, unsigned int>, TrivialOffsetCalculator<1, unsigned int>, at::native::memory::LoadWithCast<1>, at::native::memory::StoreWithCast<1>)",
+          "ms_per_step": 2.6636694687498914,
+          "calls_per_step": 224.0
+        },
+        {
+          "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 7, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)",
+          "ms_per_step": 0.3988363125000525,
+          "calls_per_step": 128.0
+        },
+        {
+          "name": "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8>(cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8::Params)",
+          "ms_per_step": 0.395045187499975,
+          "calls_per_step": 64.0
+        },
+        {
+          "name": "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16, at::native::binary_internal::MulFunctor<float> >, std::array<char*, 3ul> >(int, at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16, at::native::binary_internal::MulFunctor<float> >, std::array<char*, 3ul>)",
+          "ms_per_step": 0.36102659374980967,
+          "calls_per_step": 321.0
+        },
+        {
+          "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)",
+          "ms_per_step": 0.353394312500029,
+          "calls_per_step": 33.0
+        }
+      ]
+    },
+    {
+      "variant": "int4",
+      "steps": 32,
+      "decode_tokens_per_s": {
+        "median": 37.63941390058974,
+        "iqr": 1.9000740583814988,
+        "runs": [
+          36.49234669801987,
+          38.845413787598936,
+          37.42687795436795,
+          37.80979368499409,
+          37.63941390058974,
+          35.454687878066075,
+          38.39242075640137
+        ],
+        "warmup_discarded": 2,
+        "prompt_tokens": 128,
+        "new_tokens": 32
+      },
+      "gpu_busy_ms_per_step": 2.7562035312498865,
+      "kernels_per_step": 1526.0,
+      "top_kernels": [
+        {
+          "name": "void at::native::tinygemm_m16n8k16_chunk_kernel<at::native::ALayout_RM<(at::native::KReductionType)0>, at::native::BLayout_TC_int4<8, 32>, at::native::ALayout_RM<(at::native::KReductionType)0>, 8, 8>(void const*, void const*, void const*, void*, int, int, int, int, int, int)",
+          "ms_per_step": 0.6881663437501615,
+          "calls_per_step": 224.0
+        },
+        {
+          "name": "void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<64, 128, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<64, 128, 128, 4, cutlass::bfloat16_t> >, false, false, false, false, false, true, false, false>(pytorch_flash::Flash_fwd_params)",
+          "ms_per_step": 0.28777590624997124,
+          "calls_per_step": 32.0
+        },
+        {
+          "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)",
+          "ms_per_step": 0.18034768749999194,
+          "calls_per_step": 1.0
+        },
+        {
+          "name": "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16, at::native::binary_internal::MulFunctor<float> > >(at::TensorIteratorBase&, at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16, at::native::binary_internal::MulFunctor<float> > const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16, at::native::binary_internal::MulFunctor<float> > >(at::TensorIteratorBase&, at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16, at::native::binary_internal::MulFunctor<float> > const&)::{lambda(int)#1})",
+          "ms_per_step": 0.17328574999999014,
+          "calls_per_step": 128.0
+        },
+        {
+          "name": "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<c10::BFloat16>, std::array<char*, 1ul> >(int, at::native::FillFunctor<c10::BFloat16>, std::array<char*, 1ul>)",
+          "ms_per_step": 0.1527805312497512,
+          "calls_per_step": 224.0
+        }
+      ]
+    }
+  ]
+}
