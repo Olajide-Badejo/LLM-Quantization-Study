@@ -194,9 +194,12 @@ def compare(ids: torch.Tensor) -> None:
     rows = []
     for variant in VARIANTS:
         release()
+        # PyTorch keeps the cuBLAS workspace that earlier variants allocated, and
+        # empty_cache() does not free it, so count only what loading this variant adds.
+        before = torch.cuda.memory_allocated()
         model = load(variant)
         release()
-        row = {"variant": variant, "weights_bytes": torch.cuda.memory_allocated()}
+        row = {"variant": variant, "weights_bytes": torch.cuda.memory_allocated() - before}
         row["decode_tokens_per_s"] = decode_speed(model, ids)
         row["decode_peak_bytes"] = torch.cuda.max_memory_allocated()
         row["perplexity"], row["tokens_scored"] = perplexity(model, ids)
