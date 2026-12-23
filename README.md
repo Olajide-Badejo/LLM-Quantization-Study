@@ -107,7 +107,8 @@ if the two disagree.
   speedups torchao publishes use `torch.compile`, so the speeds here are not
   comparable with those.
 - Speed moves more between runs than the IQR within one run suggests. A second
-  run of `compare` was 2 to 7% faster for every variant. I would not trust a speed
+  run of `compare`, kept in `results/compare_repeat.json`, was 2 to 7% faster for
+  every variant, with the same perplexity and memory. I would not trust a speed
   difference smaller than that.
 - The int4 layout used here (`tile_packed_to_4d`) pads the input side of each
   weight to a multiple of 1024, so int4 takes a little more memory than the bit
