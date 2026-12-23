@@ -415,11 +415,15 @@ def greedy(
     prompt: torch.Tensor,
     new_tokens: int,
     static: bool = False,
-    tokens: list[torch.Tensor] | None = None,
+    record: list[tuple[torch.Tensor, torch.Tensor]] | None = None,
+    forced: list[torch.Tensor] | None = None,
 ) -> float:
     """Greedy decode where step, the model or a compiled version of it, makes each new
     token. Times only the token by token part, like decode_once. static preallocates
-    the KV cache, which gives the fixed shapes CUDA graphs need."""
+    the KV cache, which gives the fixed shapes CUDA graphs need. record collects the
+    input token and the next-token logits of every step. forced feeds in those tokens
+    instead of the model's own choices, so two setups can be compared on the same
+    inputs."""
     length = prompt.shape[1]
     positions = torch.arange(length + new_tokens, device="cuda")
     if static:
@@ -432,20 +436,25 @@ def greedy(
     torch.cuda.synchronize()
     start = time.perf_counter()
     for i in range(length, length + new_tokens):
+        if forced is not None:
+            tok = forced[i - length]
         if static:
             torch.compiler.cudagraph_mark_step_begin()
             extra = {"cache_position": positions[i : i + 1]}
         out = step(tok, past_key_values=past, use_cache=True, **extra)
+        if record is not None:
+            # A copy, because CUDA graphs reuse the output memory on the next step.
+            record.append((tok, out.logits[0, -1].to(torch.float32, copy=True)))
         past, tok = out.past_key_values, out.logits[:, -1:].argmax(-1)
-        if tokens is not None:
-            tokens.append(tok)
     torch.cuda.synchronize()
     return prompt.shape[0] * new_tokens / (time.perf_counter() - start)
 
 
 def compiled(ids: torch.Tensor, new_tokens: int = 128, repeats: int = 7, warmup: int = 2) -> None:
     """Decode speed at batch 1 in eager mode, with torch.compile, and with torch.compile
-    and CUDA graphs. Each setup's first 32 tokens are checked against eager mode."""
+    and CUDA graphs. Each setup is fed the tokens eager mode chose for 32 steps, and its
+    next-token logits are compared with eager's at every step. Comparing free-running
+    output instead would let one near tie change every token after it."""
     prompt = ids[:128].view(1, 128).to("cuda")
     setups = {
         "eager": (None, False),
@@ -456,19 +465,25 @@ def compiled(ids: torch.Tensor, new_tokens: int = 128, repeats: int = 7, warmup:
     for variant in VARIANTS:
         release()
         model = load(variant)
-        reference: list[torch.Tensor] = []
-        greedy(model, model, prompt, 32, tokens=reference)
+        reference: list[tuple[torch.Tensor, torch.Tensor]] = []
+        greedy(model, model, prompt, 32, record=reference)
+        inputs = [tok for tok, _ in reference]
         row: dict[str, Any] = {"variant": variant}
         for setup, (mode, static) in setups.items():
             torch._dynamo.reset()
             step = model if mode is None else torch.compile(model, mode=mode, fullgraph=True)
-            tokens: list[torch.Tensor] = []
+            got: list[tuple[torch.Tensor, torch.Tensor]] = []
             start = time.perf_counter()
-            greedy(model, step, prompt, 32, static, tokens)
+            greedy(model, step, prompt, 32, static, record=got, forced=inputs)
             first_call = time.perf_counter() - start
-            same = 0
-            while same < len(tokens) and torch.equal(tokens[same], reference[same]):
-                same += 1
+            same, misses, diff = 0, [], 0.0
+            for i, ((_, want), (_, have)) in enumerate(zip(reference, got, strict=True)):
+                diff = max(diff, (want - have).abs().max().item())
+                if want.argmax() == have.argmax():
+                    same += 1
+                else:
+                    top = want.topk(2).values
+                    misses.append({"step": i, "eager_top2_gap": (top[0] - top[1]).item()})
             runs = [
                 greedy(model, step, prompt, new_tokens, static) for _ in range(warmup + repeats)
             ]
@@ -481,12 +496,15 @@ def compiled(ids: torch.Tensor, new_tokens: int = 128, repeats: int = 7, warmup:
                 "warmup_discarded": warmup,
                 "new_tokens": new_tokens,
                 "first_call_s": first_call,
-                "tokens_matching_eager": f"{same}/{len(tokens)}",
+                "same_next_token_as_eager": same,
+                "steps_compared": len(got),
+                "steps_that_differ": misses,
+                "max_logit_diff_from_eager": diff,
             }
             print(
                 f"{variant:5} {setup:20} {row[setup]['median']:6.1f} tok/s "
                 f"(iqr {row[setup]['iqr']:.1f})  first call {first_call:.0f} s  "
-                f"same tokens as eager {same}/{len(tokens)}",
+                f"same next token as eager {same}/{len(got)}, max logit diff {diff:.3f}",
                 flush=True,
             )
             del step
